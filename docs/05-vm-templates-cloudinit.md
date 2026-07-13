@@ -30,26 +30,35 @@ qm set 9000 --ide2 vm-storage:cloudinit
 qm set 9000 --boot c --bootdisk scsi0
 qm set 9000 --agent enabled=1
 
-# 3. Display: see the gotcha below before choosing vga here
+# 3. Display — use standard VGA, NOT serial0 (see "Why vga: std" below
+#    for the console-goes-blank issue this avoids)
+qm set 9000 --vga std
 
 # 4. Freeze it as a template (can no longer be started directly; clones
 #    of it can)
 qm template 9000
 ```
 
-## Gotcha: `vga: serial0` can leave you with a genuinely blank console
+With this config, every clone gets a working noVNC console out of the box
+— no separate fix-up step needed per VM.
+
+## Why `--vga std` and not `--vga serial0`
 
 It's common advice to set `--serial0 socket --vga serial0` for cloud
-images, since cloud providers typically only expose a serial console. In
-practice, **this depends entirely on the guest's GRUB/kernel actually being
+images instead, since cloud providers typically only expose a serial
+console. Skip that advice unless you've specifically confirmed your image
+needs it: it **depends entirely on the guest's GRUB/kernel actually being
 configured to output to `ttyS0`** — if it isn't (varies by image/distro
 build), you get a console that is stuck forever on "Starting serial
 terminal on interface serial0" in *every* viewer (noVNC, xterm.js, and even
 attaching directly via `qm terminal <vmid>` from the CLI), while the VM is
-actually booting completely normally underneath.
+actually booting completely normally underneath. `--vga std` sidesteps the
+whole problem — noVNC always works regardless of how the guest's console
+config is set up.
 
-How to tell the difference between "actually hung" and "just no serial
-output":
+If you hit this on an existing template/VM (stuck on "Starting serial
+terminal..." with no further output, in every viewer), here's how to
+confirm it's this issue rather than an actual hang, and fix it:
 
 ```bash
 # Temporarily give it a real VGA framebuffer and grab a screenshot
@@ -72,11 +81,10 @@ Image.open("/tmp/vmshot.png").save("/tmp/vmshot-real.png", "PNG")
 
 If the screenshot shows a normal boot sequence / login prompt, the VM is
 fine — the issue is purely that nothing is being sent to the serial port.
-Simplest fix: just use `--vga std` (standard VGA/noVNC) instead of
-`serial0` for templates built from images you haven't specifically
-verified have working serial console output. Remember to fix this on the
-**template** itself, not just on VMs already cloned from it, or every
-future clone repeats the same dead end.
+Fix it with the same `qm set <vmid> --vga std` shown above. If the broken
+config is on a **template**, fix the template itself (`qm set 9000 --vga
+std`), not just VMs already cloned from it — otherwise every future clone
+repeats the same dead end.
 
 ## Cloning
 
